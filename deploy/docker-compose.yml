@@ -1,0 +1,33 @@
+# Production на сервер: backend + Caddy (HTTPS со бесплатен Let's Encrypt сертификат)
+# Базата е на Neon, затоа овде нема Postgres.
+# Стартување (во папката deploy):  docker compose up -d --build
+
+services:
+  backend:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - uploads:/app/uploads
+    expose:
+      - "8090"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+
+volumes:
+  uploads:
+  caddy_data:
+  caddy_config:
