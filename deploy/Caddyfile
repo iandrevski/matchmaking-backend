@@ -1,0 +1,5 @@
+# Caddy сам вади и обновува HTTPS сертификат за доменот
+{$DOMAIN} {
+    encode gzip
+    reverse_proxy backend:8090
+}

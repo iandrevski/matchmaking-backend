@@ -1,0 +1,10 @@
+.git
+.idea
+target
+uploads
+deploy
+*.sql
+*.env
+.env
+HELP.md
+api-test.http
