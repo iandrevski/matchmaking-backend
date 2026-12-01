@@ -1,0 +1,93 @@
+# CI/CD за Sportify backend
+# - Pull Request и push: ги пушта тестовите (со привремена Postgres база)
+# - push во main: ако тестовите поминат, го ажурира серверот на AWS и проверува дали работи
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # рачно пуштање од табот Actions
+
+jobs:
+  test:
+    name: Build & test
+    runs-on: ubuntu-latest
+
+    # привремена база само за тестовите (MatchmakingBackendApplicationTests ја подига целата апликација)
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: sportify
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sportify"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/sportify
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Run tests
+        run: mvn -B verify
+
+  deploy:
+    name: Deploy to AWS
+    needs: test
+    # само за push во main (не за Pull Request)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # два deploy-а никогаш не одат истовремено
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      APP_URL: https://63-178-57-139.sslip.io
+
+    steps:
+      - name: Update server over SSH
+        env:
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key "ubuntu@$HOST" 'set -e
+            cd ~/matchmaking-backend
+            git fetch origin main
+            git checkout -B main origin/main
+            cd deploy
+            sudo docker compose up -d --build
+            sudo docker image prune -f'
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "$APP_URL/api/sports" || true)
+            if [ "$code" = "200" ]; then
+              echo "Backend is up ($APP_URL)"
+              exit 0
+            fi
+            echo "Waiting for backend... ($code)"
+            sleep 10
+          done
+          echo "Backend did not come up in 5 minutes"
+          exit 1
