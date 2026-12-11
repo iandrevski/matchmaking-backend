@@ -1,7 +1,9 @@
 package sportify.matchmakingbackend.service.domain.impl;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import sportify.matchmakingbackend.events.NotificationCreated;
 import sportify.matchmakingbackend.model.Match;
 import sportify.matchmakingbackend.model.Notification;
 import sportify.matchmakingbackend.model.Player;
@@ -27,16 +29,19 @@ public class NotificationServiceImpl implements NotificationService {
 
     private final NotificationRepository notificationRepository;
     private final MatchRepository matchRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public NotificationServiceImpl(NotificationRepository notificationRepository, MatchRepository matchRepository) {
+    public NotificationServiceImpl(NotificationRepository notificationRepository, MatchRepository matchRepository,
+                                   ApplicationEventPublisher eventPublisher) {
         this.notificationRepository = notificationRepository;
         this.matchRepository = matchRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
     @Transactional
     public void notify(User recipient, NotificationType type, String title, String body, Match match) {
-        notificationRepository.save(new Notification(recipient, type, title, body, match));
+        publishPush(notificationRepository.save(new Notification(recipient, type, title, body, match)));
     }
 
     @Override
@@ -66,7 +71,7 @@ public class NotificationServiceImpl implements NotificationService {
                 + match.getSport().getName() + " lobby");
         notification.setBody(preview);
         notification.setCreatedAt(LocalDateTime.now());
-        notificationRepository.save(notification);
+        publishPush(notificationRepository.save(notification));
     }
 
     @Override
@@ -118,6 +123,17 @@ public class NotificationServiceImpl implements NotificationService {
     @Transactional
     public int markAllRead(Long userId) {
         return notificationRepository.markAllRead(userId, LocalDateTime.now());
+    }
+
+    // push на телефон (го праќа PushNotificationListener откако известувањето е зачувано)
+    private void publishPush(Notification notification) {
+        eventPublisher.publishEvent(new NotificationCreated(
+                notification.getRecipient().getId(),
+                notification.getId(),
+                notification.getType().name(),
+                notification.getTitle(),
+                notification.getBody(),
+                notification.getMatch() == null ? null : notification.getMatch().getId()));
     }
 
     private static String shorten(String text) {
